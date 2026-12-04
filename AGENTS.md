@@ -67,6 +67,6 @@ this repo's candy carries no `skill:` entity. The gap is recorded against
 
 Every change lands through a pull request gated by the org-required
 `charly/pr-validator`. The landing mechanics — the `feat/` branch, the PR-only
-rule, `CHANGELOG/` history, and the tag-on-merge CalVer — are owned by
+rule, `git log` history, and the tag-on-merge CalVer — are owned by
 `/charly-internals:git-workflow` and the umbrella `AGENTS.md` /
 `charly/AGENTS.md`; this signpost points at them and does not restate them.
