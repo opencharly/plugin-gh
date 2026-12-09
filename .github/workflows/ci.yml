@@ -10,18 +10,10 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.26.x"
-      # The Go module is the REPO ROOT (module github.com/opencharly/plugin-gh —
-      # the tag-trap layout the Go consumers require by proxy tag), so the gate
-      # runs at the root and covers every package, including the out-of-process
-      # serve shim now at candy/plugin-gh/cmd/serve.
-      - name: gofmt/vet/test
-        run: |
-          gofmt -l . | grep -v '^$' && exit 1 || true
-          go vet ./...
-          go test ./...
+    # The gate lives once in opencharly/.github: checkout, the module's own toolchain,
+    # gofmt, vet and test — and the fleet runner label — are owned there.
+    uses: opencharly/.github/.github/workflows/plugin-go.yml@v2026.343.0241
+    with:
+      # The Go module is the REPO ROOT (the tag-trap layout the Go consumers require by
+      # proxy tag), so the gate runs at the root and covers every package.
+      working-directory: .
