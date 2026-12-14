@@ -21,7 +21,7 @@ Canonical files:
 - `candy/plugin-gh/schema/gh.cue` + `params/cue_types_gen.go`.
 - `candy/plugin-gh/cmd/serve/main.go` — the out-of-process serve shim.
 - `charly.yml` — the root project manifest + the R10 witness beds.
-- `.github/workflows/ci.yml` + `.github/workflows/tag-on-merge.yml`.
+- `.github/workflows/tag-on-merge.yml`.
 - `README.md` — user overview only; never agent guidance.
 
 ## Load these skills first (R0)
