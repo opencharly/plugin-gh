@@ -15,14 +15,18 @@ import (
 // component cache.
 
 // cachedTestClient builds a Client over a stub server WITH a fresh temp cache
-// (CHARLY_GH_CACHE isolated per test).
+// (CHARLY_CACHE_DIR isolated per test).
 func cachedTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	t.Helper()
-	t.Setenv(cacheEnvName, t.TempDir())
+	t.Setenv("CHARLY_CACHE_DIR", t.TempDir())
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	c := &Client{BaseURL: srv.URL, Token: "t", HTTP: srv.Client()}
-	c.cache = newResponseCache()
+	responses, err := newResponseCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.cache = responses
 	return c
 }
 
@@ -62,7 +66,9 @@ func TestMutable_ETagRevalidation(t *testing.T) {
 	storeKey := "application/vnd.github+json\x00/x\x00"
 	e, _ := c.cache.store.Get(storeKey)
 	e.Resolved = time.Now().Add(-2 * CacheTTL)
-	c.cache.store.PutEntry(storeKey, e)
+	if err := c.cache.store.PutEntry(storeKey, e); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.Get(context.Background(), "/x", &got); err != nil || got != "v1" {
 		t.Fatalf("revalidated read = %q err=%v", got, err)
 	}
@@ -76,7 +82,9 @@ func TestMutable_ETagRevalidation(t *testing.T) {
 	c.cache.memo = map[string]memoEntry{}
 	e, _ = c.cache.store.Get(storeKey)
 	e.Resolved = time.Now().Add(-2 * CacheTTL)
-	c.cache.store.PutEntry(storeKey, e)
+	if err := c.cache.store.PutEntry(storeKey, e); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.Get(context.Background(), "/x", &got); err != nil || got != "v2" {
 		t.Fatalf("after upstream change = %q err=%v (want v2)", got, err)
 	}
@@ -165,5 +173,17 @@ func TestResponseCache_ConcurrentSameURLNoDeadlock(t *testing.T) {
 	wg.Wait()
 	if requests.Load() < 1 {
 		t.Fatal("at least one request must be made")
+	}
+}
+
+// TestNewUnresolvableCacheRoot: a cache root that cannot be resolved fails
+// the client instead of serving it uncached.
+func TestNewUnresolvableCacheRoot(t *testing.T) {
+	for _, k := range []string{"HOME", "XDG_CACHE_HOME", "CHARLY_CACHE_HOME", "CHARLY_CACHE_DIR"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("GH_TOKEN", "t")
+	if _, err := New(); err == nil {
+		t.Fatal("New: want the cache root's error")
 	}
 }
