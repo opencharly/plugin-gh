@@ -66,6 +66,10 @@ func New() (*Client, error) {
 	if base == "" {
 		base = DefaultBaseURL
 	}
+	responses, err := newResponseCache()
+	if err != nil {
+		return nil, err
+	}
 	return &Client{
 		BaseURL:     strings.TrimRight(base, "/"),
 		Token:       token,
@@ -75,7 +79,7 @@ func New() (*Client, error) {
 		// "a stall worth retrying", which is exactly what made a transient upstream stall a hard
 		// failure of an idempotent read (opencharly/plugin-gh#10).
 		HTTP:  &http.Client{},
-		cache: newResponseCache(),
+		cache: responses,
 	}, nil
 }
 
@@ -207,9 +211,13 @@ func IsNotFound(err error) bool {
 // readResponse is the ONE bounded-read + non-2xx-surfacing helper every response
 // path shares (R3): it reads the body under the memory bound and returns an
 // HTTPError for any non-2xx. The caller owns closing resp.Body.
-func readResponse(resp *http.Response, path string) ([]byte, error) {
-	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
+func readResponse(resp *http.Response, path string) (b []byte, err error) {
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil {
+			err = errors.Join(err, fmt.Errorf("gh: %s: close: %w", path, cerr))
+		}
+	}()
+	b, err = io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
 	if err != nil {
 		return nil, fmt.Errorf("gh: %s: read: %w", path, err)
 	}

@@ -79,24 +79,16 @@ func TestPRPaths_SpaceSeparated(t *testing.T) {
 
 func TestResolveToken_PriorityAndHostsFallback(t *testing.T) {
 	// 1. GH_TOKEN wins
-	os.Setenv("GH_TOKEN", "env-token")
+	t.Setenv("GH_TOKEN", "env-token")
 	tok, src, err := resolveToken()
 	if err != nil || tok != "env-token" || src != "env:GH_TOKEN" {
 		t.Fatalf("GH_TOKEN resolution = %q %q %v", tok, src, err)
 	}
-	os.Unsetenv("GH_TOKEN")
+	t.Setenv("GH_TOKEN", "")
 
-	// 2. the hosts.yml fallback (save/restore HOME — the env is shared state)
-	origHome, hadHome := os.LookupEnv("HOME")
+	// 2. the hosts.yml fallback
 	home := t.TempDir()
-	os.Setenv("HOME", home)
-	defer func() {
-		if hadHome {
-			os.Setenv("HOME", origHome)
-		} else {
-			os.Unsetenv("HOME")
-		}
-	}()
+	t.Setenv("HOME", home)
 	dir := filepath.Join(home, ".config", "gh")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -121,7 +113,7 @@ func TestResolveToken_PriorityAndHostsFallback(t *testing.T) {
 }
 
 func TestNew_BaseURLNeverRedirectsThroughHosts(t *testing.T) {
-	os.Unsetenv("GITHUB_API_URL")
+	t.Setenv("GITHUB_API_URL", "")
 	c, err := New()
 	if err != nil {
 		t.Fatal(err)

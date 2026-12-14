@@ -25,7 +25,7 @@ package gh
 import (
 	"context"
 	"encoding/json"
-	"os"
+	"fmt"
 	"sync"
 	"time"
 
@@ -37,10 +37,6 @@ import (
 // reads are free; past it the ETag revalidation runs and pays only a 304 when
 // upstream is unchanged.
 const CacheTTL = time.Minute
-
-// cacheEnvName overrides the gh response-cache root (tests isolate to a temp
-// dir; operators can point it anywhere), mirroring CHARLY_REPO_CACHE.
-const cacheEnvName = "CHARLY_GH_CACHE"
 
 // responseCache is the per-client HTTP response cache: one shared ArtifactStore
 // plus an in-process memo (URL → cached body) so repeat reads in ONE process
@@ -60,15 +56,14 @@ type memoEntry struct {
 	fetched time.Time
 }
 
-// newResponseCache opens the response cache: $CHARLY_GH_CACHE if set, else the
-// shared cache's `gh-http` store under the charly dir
-// (~/.config/charly/cache/gh-http). An inert store (no dir) disables caching
-// without error — the cache is an optimization.
-func newResponseCache() *responseCache {
-	if dir := os.Getenv(cacheEnvName); dir != "" {
-		return &responseCache{store: cache.OpenLayout(dir), memo: map[string]memoEntry{}}
+// newResponseCache opens the response cache, the `gh-http` store under the cache
+// root. A root that cannot be resolved is the caller's error.
+func newResponseCache() (*responseCache, error) {
+	store, err := cache.OpenNamedLayout("gh-http")
+	if err != nil {
+		return nil, err
 	}
-	return &responseCache{store: cache.OpenNamedLayout("gh-http"), memo: map[string]memoEntry{}}
+	return &responseCache{store: store, memo: map[string]memoEntry{}}, nil
 }
 
 // cachedBody is one cached HTTP response: the raw body + the ETag that
@@ -116,8 +111,9 @@ func (c *Client) getCached(ctx context.Context, path, accept string, immutable m
 		if err != nil {
 			return nil, "", false, err
 		}
-		raw, _ := json.Marshal(cachedBody{Body: b})
-		c.cache.store.Put(key, cache.Entry{Payload: raw, Components: immutable})
+		if err := c.cache.put(key, cachedBody{Body: b}, cache.Entry{Components: immutable}); err != nil {
+			return nil, "", false, err
+		}
 		return b, "", false, nil
 	}
 
@@ -145,15 +141,31 @@ func (c *Client) getCached(ctx context.Context, path, accept string, immutable m
 	if notModified {
 		// A 304 carries no body AND no Link header; keep the prior (cached) next
 		// link so the surrounding pagination still walks the cached page set.
-		c.cache.store.Put(key, cache.Entry{Payload: e.Payload, Validator: prior.ETag})
+		if err := c.cache.store.Put(key, cache.Entry{Payload: e.Payload, Validator: prior.ETag}); err != nil {
+			return nil, "", false, fmt.Errorf("caching %s: %w", path, err)
+		}
 		c.cache.memoPutBody(key, prior)
 		c.cache.recordHit()
 		return prior.Body, prior.Next, true, nil
 	}
-	raw, _ := json.Marshal(cachedBody{Body: b, ETag: etag, Next: next})
-	c.cache.store.Put(key, cache.Entry{Payload: raw, Validator: etag})
+	if err := c.cache.put(key, cachedBody{Body: b, ETag: etag, Next: next}, cache.Entry{Validator: etag}); err != nil {
+		return nil, "", false, err
+	}
 	c.cache.memoPutBody(key, cachedBody{Body: b, Next: next})
 	return b, next, false, nil
+}
+
+// put persists cb as e's payload.
+func (r *responseCache) put(key string, cb cachedBody, e cache.Entry) error {
+	raw, err := json.Marshal(cb)
+	if err != nil {
+		return fmt.Errorf("caching a GitHub response: %w", err)
+	}
+	e.Payload = raw
+	if err := r.store.Put(key, e); err != nil {
+		return fmt.Errorf("caching a GitHub response: %w", err)
+	}
+	return nil
 }
 
 // recordHit notes that a response was served from cache (the provenance flag).
