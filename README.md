@@ -8,7 +8,7 @@ plugin that needs PR data.
 ## Why
 
 Every plugin that hand-rolls `exec.Command("gh", ...)` inherits the same defect
-set (RCA 2026.252.2233): gh's stderr is swallowed (an error surfaces as a bare
+set: gh's stderr is swallowed (an error surfaces as a bare
 `gh meta failed`), the auth + host resolution ride the ambient `gh hosts.yml`
 (and its default-host redirect — a silent, undeclared target change), and the
 calls break opaquely inside executor subprocesses where the operator's shell env
@@ -16,8 +16,11 @@ does not reach.
 
 `gh/ghkit` replaces all of it:
 
-- **Explicit token resolution** — `GH_TOKEN` → `GITHUB_TOKEN` → the gh
+- **Explicit token resolution** — `New()` takes `GH_TOKEN` → `GITHUB_TOKEN` → the gh
   `hosts.yml` auth (`github.com` → `oauth_token`), each source named.
+  `NewWithToken(token, source)` builds the client around a token the caller already
+  holds, for a plugin that read its secret through the host and has no ambient
+  environment; an empty token or source is refused.
 - **A pinned API base** — `https://api.github.com` (override:
   `GITHUB_API_URL`); the hosts.yml default-host redirect is never followed.
 - **Real diagnostics** — every non-2xx surfaces the HTTP status AND the
@@ -105,15 +108,13 @@ charly check run gh-issues-org           # R10: org-wide issues (skips cleanly w
 ```
 
 The live GitHub read tests opt in via `GHKIT_LIVE_REPO` (+ a token) and SKIP
-cleanly otherwise (R7a — never a fabricated response).
-
-*Assisted-by: opencode ollama-cloud/deepseek-v4.1-flash (fully tested and validated)*
+cleanly otherwise — never a fabricated response.
 
 ## Read retry policy
 
 Every GitHub GET the client issues is bounded **per attempt** and retried on genuinely transient
 outcomes, because a fixed total timeout with no retry turns a momentary upstream stall into a failed
-read of a public, side-effect-free listing (`opencharly/plugin-gh#10`):
+read of a public, side-effect-free listing:
 
 | | read (`GET`) | write (`POST`) |
 |---|---|---|
