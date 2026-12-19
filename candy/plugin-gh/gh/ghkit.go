@@ -62,6 +62,27 @@ func New() (*Client, error) {
 		src = "none (public/unauthenticated reads only)"
 		token = ""
 	}
+	return newClient(token, src)
+}
+
+// NewWithToken builds a client around a token the caller already holds — the path of a plugin
+// that read its secret through the host `get secret` row (DESIGN D-SEC-1) and so has no ambient
+// process environment or hosts.yml to resolve one from. source names where the caller got it
+// (the evidence packet reports it, as TokenSource does for New); an empty token is refused, never
+// silently downgraded to unauthenticated reads.
+func NewWithToken(token, source string) (*Client, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return nil, errors.New("gh: NewWithToken needs a non-empty token; a client without one is New()'s unauthenticated mode")
+	}
+	if strings.TrimSpace(source) == "" {
+		return nil, errors.New("gh: NewWithToken needs the source the token came from")
+	}
+	return newClient(token, source)
+}
+
+// newClient is the one place a Client is assembled, from a token already resolved by the caller.
+func newClient(token, src string) (*Client, error) {
 	base := os.Getenv("GITHUB_API_URL")
 	if base == "" {
 		base = DefaultBaseURL
