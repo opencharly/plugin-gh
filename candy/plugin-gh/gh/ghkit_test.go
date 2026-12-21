@@ -123,6 +123,35 @@ func TestNew_BaseURLNeverRedirectsThroughHosts(t *testing.T) {
 	}
 }
 
+// TestNewWithToken_UsesTheGivenTokenNotTheAmbientOne proves a caller-supplied token is the one the
+// client carries, whatever the process environment or hosts.yml hold: a plugin that read its secret
+// through the host row must never authenticate as the ambient identity.
+func TestNewWithToken_UsesTheGivenTokenNotTheAmbientOne(t *testing.T) {
+	t.Setenv("GH_TOKEN", "ambient-token")
+	t.Setenv("GITHUB_TOKEN", "ambient-github-token")
+	c, err := NewWithToken("  given-token\n", "host secret github-token")
+	if err != nil {
+		t.Fatalf("NewWithToken: %v", err)
+	}
+	if c.Token != "given-token" {
+		t.Fatalf("token = %q, want the given token trimmed", c.Token)
+	}
+	if c.TokenSource() != "host secret github-token" {
+		t.Fatalf("token source = %q, want the caller's source", c.TokenSource())
+	}
+}
+
+// TestNewWithToken_RefusesAnEmptyTokenOrSource proves a missing token is an error, never a silent
+// downgrade to unauthenticated reads, and that the source is always named.
+func TestNewWithToken_RefusesAnEmptyTokenOrSource(t *testing.T) {
+	if _, err := NewWithToken("  ", "host secret"); err == nil {
+		t.Fatal("an empty token must be refused")
+	}
+	if _, err := NewWithToken("tok", " "); err == nil {
+		t.Fatal("an empty source must be refused")
+	}
+}
+
 // TestPRFiles_PerFilePatchAndPagination pins the two load-bearing properties:
 // every file carries its OWN patch (so a caller can deliver one file per
 // message), and a >100-file list is paged to completion (a single page would
